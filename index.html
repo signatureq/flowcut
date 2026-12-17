@@ -1842,7 +1842,7 @@ function createSequence(studio) {
   function paint(now,dt) {
     if (!enabled) return;
     if (jump) {
-      const {from,to,start,offset}=jump;
+      const {from,to,start,offset,focusHeading}=jump;
       const t=bound((now-start)/(paged ? 850 : 1350));
       if (t<1) {
         const phase=t<.1 ? 5*t*t : t>.9 ? .9-5*(1-t)**2 : t-.05;
@@ -1852,10 +1852,12 @@ function createSequence(studio) {
       jump=null;
       cursor=target=to;
       repaint=true;
-      const heading=$('h1,h2',pages[to]);
       frame(to,to,0,0,0);
-      heading.tabIndex=-1;
-      heading.focus({preventScroll:true});
+      if (focusHeading) {
+        const heading=$('h1,h2',pages[to]);
+        heading.tabIndex=-1;
+        heading.focus({preventScroll:true});
+      }
       return;
     }
     if (paged) {
@@ -1882,7 +1884,7 @@ function createSequence(studio) {
     frame(a,b,cursor-a,lift,0);
     repaint=false;
   }
-  function go(hash,push=true) {
+  function go(hash,push=true,keyboard=false) {
     if (panel.open) panel.close();
     settled=null;
     const to=indexOf(hash);
@@ -1894,7 +1896,9 @@ function createSequence(studio) {
     const from=paged ? target : state.index;
     const offset=paged ? 0 : Math.min(positions[from].extra,Math.max(0,scrollY-positions[from].y));
     const animate=to!==from && !reduced.matches;
-    jump=animate && water ? {from,to,start:performance.now(),offset} : null;
+    // Touch gestures shouldn't put a focus ring on the incoming heading.
+    const focusHeading=!paged || keyboard;
+    jump=animate && water ? {from,to,start:performance.now(),offset,focusHeading} : null;
     if (animate && !water) {
       pages[to].animate([{opacity:0,filter:'blur(12px)'},{opacity:1,filter:'none'}],
         {duration:420,easing:'ease-out'});
@@ -2284,7 +2288,7 @@ document.addEventListener('click', event => {
   if (!action) return;
   if (action.matches('a[href^="#"]')) {
     event.preventDefault();
-    sequence.go(action.hash);
+    sequence.go(action.hash,true,event.detail===0);
   } else if (action.matches('.dismiss')) dismiss();
   else if (action.dataset.panel) openPage(action.dataset.panel);
   else if (action.hasAttribute('data-copy')) copyText();
