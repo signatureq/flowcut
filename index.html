@@ -1675,8 +1675,9 @@ function createSequence(studio) {
   const main = $('main'), visual = $('.visual'), film = $('#liquid');
   const bound = x => Math.max(0,Math.min(1,x));
   const state = {index:0, ribbons:true, transitioning:false, motion:0};
+  // Keep touch scrolling native. Mobile browser bars resize the viewport mid-swipe.
+  const desktop = matchMedia('(min-width: 821px) and (hover: hover) and (pointer: fine)');
   let water;
-  try { water = createLiquid(film) } catch(error) { console.warn(error.message) }
   let enabled = false, positions = [], shown = -1;
   let pair = '', cursor = 0, target = 0, moved = 0, jump = null, repaint = true;
   let settled = null;
@@ -1684,14 +1685,14 @@ function createSequence(studio) {
   function indexOf(hash) {
     return Math.max(0,pages.findIndex(page=>'#'+page.id===hash));
   }
-  function mark(index) {
+  function mark(index, scrolled=index>0) {
+    document.body.classList.toggle('scrolled',scrolled);
     if (shown===index) return;
     state.index = shown = index;
     for (const link of links) {
       if (link.hash==='#'+pages[index].id) link.setAttribute('aria-current','location');
       else link.removeAttribute('aria-current');
     }
-    document.body.classList.toggle('scrolled',index>0);
   }
   function measure(keep) {
     let y = 0;
@@ -1731,7 +1732,7 @@ function createSequence(studio) {
     progress=bound(y/heroHeight);
     dirty=true;
     if (!enabled) {
-      mark(Math.max(0,positions.findLastIndex(item=>item.y<=y+innerHeight*.45)));
+      mark(Math.max(0,positions.findLastIndex(item=>item.y<=y+innerHeight*.45)), y>8);
       state.ribbons=progress<1;
       state.motion=reduced.matches?0:progress*.24;
       return;
@@ -1747,7 +1748,13 @@ function createSequence(studio) {
     repaint=true;
   }
   function mode(initial=false) {
-    enabled=!!water && !reduced.matches;
+    const useFlow=desktop.matches && !reduced.matches;
+    if (useFlow && water===undefined) {
+      try { water=createLiquid(film) } catch(error) { water=null; console.warn(error.message) }
+    }
+    const next=useFlow && !!water;
+    if (!initial && next===enabled) return scroll();
+    enabled=next;
     history.scrollRestoration=enabled?'manual':'auto';
     const index=initial ? indexOf(location.hash) : state.index;
     jump=settled=null;
@@ -1862,6 +1869,7 @@ function createSequence(studio) {
   mode(true);
   addEventListener('scroll',scroll,{passive:true});
   addEventListener('resize',()=>measure(true));
+  desktop.addEventListener('change',()=>mode());
   reduced.addEventListener('change',()=>{playback(!reduced.matches);mode()});
   const observer=new ResizeObserver(updateSize);
   pages.forEach(page=>observer.observe(page));
