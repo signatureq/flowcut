@@ -550,7 +550,7 @@ footer a:hover .up { translate: 0 -4px }
   .outro footer { bottom: 8px }
 }
 
-/* The glass transition uses the native scroll position as its playhead. */
+/* Desktop uses scroll position. Touch screens play a complete transition per swipe. */
 #liquid { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; visibility: hidden }
 .flow main > section { position: fixed; inset: 0 0 auto; min-height: 100dvh; visibility: hidden }
 .flow main > .hero { min-height: max(540px,100dvh) }
@@ -559,6 +559,30 @@ footer a:hover .up { translate: 0 -4px }
 }
 .flow .visual { position: fixed; isolation: isolate; z-index: 0; animation: none }
 .flow .hero-content, .flow .work-head, .flow .showcase { animation: none }
+
+html:has(body.paged) { overflow: hidden; overscroll-behavior-y: none }
+.paged main { height: 100dvh }
+.paged main, .paged .mast { touch-action: pinch-zoom }
+.flow.paged main > .hero { min-height: 100dvh }
+@media (orientation:portrait) and (max-width:820px) {
+  .paged .work { padding-block: clamp(84px,12dvh,108px) clamp(12px,100dvh - 724px,8svh); gap: clamp(12px,8dvh - 36px,26px) }
+  .paged .showcase { gap: clamp(12px,6dvh - 24px,22px) }
+  .paged .project { padding-block: clamp(7px,5dvh - 20px,17px) }
+  .paged .project strong { font-size: clamp(20px,3.6dvh,26px) }
+  .paged .poster { max-width: min(640px, max(160px, 75dvh - 175px)) }
+  .paged #sculpture { height: clamp(84px,min(40svh,100dvh - 424px,100dvh - 38vw - 288px),102vw) }
+}
+@media (orientation:landscape) and (max-height:620px), (orientation:landscape) and (max-width:820px) {
+  .paged .work { padding-block: 70px 12px; gap: 2dvh }
+  .paged .work-head h2 { font-size: clamp(23px,6.6dvh,36px) }
+  .paged .work-head .round { width: 36px; height: 36px }
+  .paged .showcase { display: grid; grid-template-columns: 1fr 1fr; gap: 4vw }
+  .paged .project { padding-block: clamp(6px,5dvh - 9px,16px) }
+  .paged .project strong { font-size: clamp(16px,2.7vw,24px) }
+  .paged .project small { font-size: clamp(10px,1.5vw,12px) }
+  .paged .poster { max-width: calc(140dvh - 176px); justify-self: center }
+  .paged .outro { padding-bottom: 60px }
+}
 
 /* Modal panels */
 html:has(dialog[open]) { overflow: hidden }
@@ -1299,10 +1323,12 @@ function createStudio() {
     };
   });
   document.querySelectorAll('[data-step]').forEach(button=>button.onclick=()=>select(current+Number(button.dataset.step)));
-  art.onpointerdown=e=>{grab=e.clientX;art.setPointerCapture(e.pointerId)};
+  art.onpointerdown=e=>{grab={x:e.clientX,y:e.clientY};art.setPointerCapture(e.pointerId)};
   art.onpointercancel=()=>{grab=null};
   art.onpointerup=e=>{
-    if (grab!=null && Math.abs(e.clientX-grab)>36) select(current+Math.sign(grab-e.clientX));
+    if (grab && Math.abs(e.clientX-grab.x)>Math.max(36,Math.abs(e.clientY-grab.y))) {
+      select(current+Math.sign(grab.x-e.clientX));
+    }
     grab=null;
   };
   function ramp(x,y,X,Y,stops) {
@@ -1675,8 +1701,8 @@ function createSequence(studio) {
   const main = $('main'), visual = $('.visual'), film = $('#liquid');
   const bound = x => Math.max(0,Math.min(1,x));
   const state = {index:0, ribbons:true, transitioning:false, motion:0};
-  // Keep touch scrolling native. Mobile browser bars resize the viewport mid-swipe.
-  const desktop = matchMedia('(min-width: 821px) and (hover: hover) and (pointer: fine)');
+  const touch = matchMedia('(pointer: coarse), (hover: none)');
+  let paged=false, swipe=null;
   let water;
   let enabled = false, positions = [], shown = -1;
   let pair = '', cursor = 0, target = 0, moved = 0, jump = null, repaint = true;
@@ -1686,6 +1712,7 @@ function createSequence(studio) {
     return Math.max(0,pages.findIndex(page=>'#'+page.id===hash));
   }
   function mark(index, scrolled=index>0) {
+    if (paged) progress=index ? 1 : 0;
     document.body.classList.toggle('scrolled',scrolled);
     if (shown===index) return;
     state.index = shown = index;
@@ -1710,21 +1737,22 @@ function createSequence(studio) {
       y+=height;
       return item;
     });
-    main.style.height=enabled?y+'px':'';
-    if (keep && previous && enabled) {
+    main.style.height=enabled && !paged ? y+'px' : '';
+    if (keep && previous && enabled && !paged) {
       const current=positions[oldIndex];
       const lift=align || local<=previous.extra ? Math.min(previous.extra,current.extra,local)
         : current.extra+(local-previous.extra)*innerHeight/(previous.height-previous.extra);
       window.scrollTo(0,current.y+lift);
     }
     pair='';
+    repaint=true;
     resize();
     studio.sculpture(sceneTimes[2]);
     studio.ocean(sceneTimes[3]);
     scroll();
   }
   function scroll() {
-    if (measuredWidth!==innerWidth || measuredHeight!==innerHeight) return;
+    if (paged || measuredWidth!==innerWidth || measuredHeight!==innerHeight) return;
     const y=Math.max(0,scrollY);
     lastY=y;
     const i=Math.max(0,positions.findLastIndex(item=>item.y<=y+.5));
@@ -1748,20 +1776,19 @@ function createSequence(studio) {
     repaint=true;
   }
   function mode(initial=false) {
-    const useFlow=desktop.matches && !reduced.matches;
-    if (useFlow && water===undefined) {
+    if (!reduced.matches && water===undefined) {
       try { water=createLiquid(film) } catch(error) { water=null; console.warn(error.message) }
     }
-    const next=useFlow && !!water;
-    if (!initial && next===enabled) return scroll();
-    enabled=next;
+    paged=touch.matches;
+    enabled=paged || (!!water && !reduced.matches);
     history.scrollRestoration=enabled?'manual':'auto';
-    const index=initial ? indexOf(location.hash) : state.index;
-    jump=settled=null;
+    const index=initial ? indexOf(location.hash) : (jump?.to ?? state.index);
+    jump=settled=swipe=null;
     state.transitioning=false;
     film.style.visibility='hidden';
     visual.style.opacity='';
     document.body.classList.toggle('flow',enabled);
+    document.body.classList.toggle('paged',paged);
     if(enabled) main.before(visual);
     else hero.prepend(visual);
     for(const page of pages) {
@@ -1769,8 +1796,11 @@ function createSequence(studio) {
       page.style.visibility=page.style.opacity=page.style.transform='';
     }
     measure(false);
-    if (index || !initial) window.scrollTo(0,positions[index].y);
-    scroll();
+    if (paged) target=index;
+    else {
+      if (index || !initial) window.scrollTo(0,positions[index].y);
+      scroll();
+    }
     cursor=target;
     paint(performance.now(),0);
   }
@@ -1813,7 +1843,7 @@ function createSequence(studio) {
     if (!enabled) return;
     if (jump) {
       const {from,to,start,offset}=jump;
-      const t=bound((now-start)/1350);
+      const t=bound((now-start)/(paged ? 850 : 1350));
       if (t<1) {
         const phase=t<.1 ? 5*t*t : t>.9 ? .9-5*(1-t)**2 : t-.05;
         frame(from,to,phase/.9,offset,0);
@@ -1826,6 +1856,11 @@ function createSequence(studio) {
       frame(to,to,0,0,0);
       heading.tabIndex=-1;
       heading.focus({preventScroll:true});
+      return;
+    }
+    if (paged) {
+      if (repaint) frame(target,target,0,0,0);
+      repaint=false;
       return;
     }
     // A stopped gesture resolves to readable type without moving the scroll bar.
@@ -1856,10 +1891,15 @@ function createSequence(studio) {
       pages[to].scrollIntoView({behavior:reduced.matches?'instant':'smooth'});
       return;
     }
-    const from=state.index;
-    const offset=Math.min(positions[from].extra,Math.max(0,scrollY-positions[from].y));
-    jump=to!==from ? {from,to,start:performance.now(),offset} : null;
-    window.scrollTo({top:positions[to].y,behavior:'instant'});
+    const from=paged ? target : state.index;
+    const offset=paged ? 0 : Math.min(positions[from].extra,Math.max(0,scrollY-positions[from].y));
+    const animate=to!==from && !reduced.matches;
+    jump=animate && water ? {from,to,start:performance.now(),offset} : null;
+    if (animate && !water) {
+      pages[to].animate([{opacity:0,filter:'blur(12px)'},{opacity:1,filter:'none'}],
+        {duration:420,easing:'ease-out'});
+    }
+    if (!paged) window.scrollTo({top:positions[to].y,behavior:'instant'});
     target=cursor=to;
     repaint=true;
   }
@@ -1869,7 +1909,32 @@ function createSequence(studio) {
   mode(true);
   addEventListener('scroll',scroll,{passive:true});
   addEventListener('resize',()=>measure(true));
-  desktop.addEventListener('change',()=>mode());
+  touch.addEventListener('change',()=>mode());
+  // A single finger can commit only once, on release. Ignore taps, horizontal
+  // controls, pinch zoom and gestures inside dialogs or the open menu.
+  function canSwipe() {
+    return paged && !panel.open && !document.body.classList.contains('open-nav') &&
+      (window.visualViewport?.scale ?? 1)<=1.01;
+  }
+  document.addEventListener('touchstart', event=>{
+    const finger=event.touches[0];
+    swipe=canSwipe() && event.touches.length===1 ? {x:finger.clientX,y:finger.clientY} : null;
+  },{passive:true});
+  document.addEventListener('touchcancel',()=>{swipe=null},{passive:true});
+  document.addEventListener('touchend', event=>{
+    const start=swipe;
+    swipe=null;
+    if (!start || event.touches.length || !canSwipe()) return;
+    const end=event.changedTouches[0];
+    const dy=start.y-end.clientY, dx=start.x-end.clientX;
+    if (Math.abs(dy)<8 || Math.abs(dy)<=Math.abs(dx)) return;
+    if (event.cancelable) event.preventDefault();
+    const next=pages[target+Math.sign(dy)];
+    if (!next) return;
+    const hash='#'+next.id;
+    history.replaceState(null,'',hash);
+    go(hash,false);
+  },{passive:false});
   reduced.addEventListener('change',()=>{playback(!reduced.matches);mode()});
   const observer=new ResizeObserver(updateSize);
   pages.forEach(page=>observer.observe(page));
